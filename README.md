@@ -8,9 +8,13 @@ This Ghidra module adds support for disassembling and decompiling Renesas RX arc
 |------------------|-----------------|-----------------------------------------|
 | `RX:LE:32:RXv2`  | RXv1 / RXv2     | RX62T, RX63N, RX65N, RX66T, ...         |
 | `RX:LE:32:RXv3`  | RXv3            | RX72N, RX72M, RX66N, RX671, ...         |
+| `RX:BE:32:RXv2`  | RXv1 / RXv2, big-endian data | as above, MDE = big endian |
+| `RX:BE:32:RXv3`  | RXv3, big-endian data        | as above, MDE = big endian |
 
 RXv3 is a superset of RXv2, so ELF files with `e_machine == EM_RX` (173) are imported as
-`RX:LE:32:RXv3` by default. Choose `RX:LE:32:RXv2` manually to restrict decoding to RXv2.
+`RX:LE:32:RXv3` (or `RX:BE:32:RXv3` for big-endian ELF files) by default. Choose the RXv2
+variant manually to restrict decoding to RXv2. See [Big-endian data](#big-endian-data-mde--big-endian)
+for the `RX:BE` languages.
 
 Source files (`data/languages`):
 
@@ -20,26 +24,67 @@ Source files (`data/languages`):
   `DPSW`/`DCMR`/`DECNT`/`DEPC`, `DMOV`, `DADD`..`DDIV`, `DCMPcm`, `DTOI`, `ITOD`, `DPUSHM`, ...),
   three-operand `XOR`, `BFMOV`/`BFMOVZ` and `SAVE`/`RSTR`. `rxv3.slaspec` defines `RXV3` and
   includes `rx62t.slaspec`, which then pulls in `rxv3.sinc`.
-
 * `rx.dwarf` / `rxv3.dwarf` - DWARF register mappings (0 = SP, 1-15 = R1-R15, 16 = PC, and for
   RXv3 32-47 = DR0-DR15) used by Ghidra's DWARF importer for function signatures and parameters.
 
+Java sources (`src/main/java`):
+
+* `ghidra/app/plugin/processors/sleigh/RxWordSwapped*.java`, `RxBigEndianLanguageInitializer.java` -
+  word-swapped instruction fetch for the `RX:BE` languages (see below).
+* `rx/elf/RX_ElfExtension.java` - ELF loading: gives memory blocks the execute permission of their
+  section (big-endian builds put `.text`, the vector table and `.rodata` in one RWX segment).
+* `rx/analysis/RxVectorTableAnalyzer.java` - *RX Vector Tables* analyzer: creates functions for the
+  fixed vector table (reset and exception vectors at `0xFFFFFF80`-`0xFFFFFFFF`) and for the
+  relocatable interrupt vector table loaded into `INTB` by the reset code. Enabled by default for
+  non-ELF programs (`.mot`, raw binaries), which have no symbols or entry point.
+* `rx/analysis/RxBigEndianFetchCheckAnalyzer.java` - *RX Big-Endian Fetch Check*: reports an error on
+  `RX:BE` programs if the word-swapped instruction fetch is not active.
+
 Reference: *RX Family RXv3 Instruction Set Architecture User's Manual: Software* (R01US0316EJ).
 
-## DWARF notes (CC-RX)
+## Big-endian data (MDE = big endian)
 
-* Set *Analysis > DWARF > Default Calling Convention* to `__fastcall` before analyzing. Otherwise
-  Ghidra leaves functions without parameters at an `unknown` calling convention (decompiler warning
-  "Unknown calling convention -- yet parameter storage is locked").
-* Local variables are not imported from CC-RX debug info: CC-RX's location lists for locals start
+RX instructions are always little-endian; the MDE setting (e.g. GCC `-mbig-endian-data`) only
+changes the byte order of data (RX72N hardware manual, section 2.5). The CPU fetches an aligned
+32-bit word and consumes its bytes from the least significant one up, while with big-endian data
+byte address A is the most significant byte of its word. So in the memory image - what is flashed,
+what a debugger shows, the big-endian ELF file - each instruction word appears byte-reversed: the
+instruction byte at address A is stored at address A ^ 3.
+
+* Memory is loaded unchanged, for both ELF files and `.mot` / S-record or raw images; the `RX:BE`
+  languages fetch instruction bytes through the A ^ 3 mapping. Data is read as plain big-endian, so
+  no code/data boundaries are needed and *Export > Original File* reproduces the input.
+* The listing's byte column shows the stored bytes, like IDA's `rxb` processor: e.g.
+  `AC 02 73 FD FD 00 00  MVTC #0x64ac,USP` (decoded from `FD 73 02 AC 64 00 00`).
+* Import `.mot` files with the *Motorola Hex* loader and language `RX:BE:32:RXv3`; the
+  *RX Vector Tables* analyzer creates the entry points. Big-endian RX ELF files are imported as
+  `RX:BE:32:RXv3` automatically.
+* Producing `.mot` files with GNU binutils: use `objcopy -I elf32-rx-be-ns -O srec ...`. Without
+  `-I elf32-rx-be-ns`, binutils converts the code to fetch order when reading the ELF, and the
+  resulting `.mot` does not match the device (and does not disassemble with these languages).
+* Ghidra has no supported hook for this kind of instruction fetch, so the extension installs its own
+  language class at startup (`RxBigEndianLanguageInitializer`) using Ghidra 12.2 internals. If that
+  fails, an error is shown at startup and the *RX Big-Endian Fetch Check* analyzer flags affected
+  programs. Re-test the `RX:BE` languages after upgrading Ghidra.
+* *Patch Instruction* writes the assembled bytes in instruction order; on `RX:BE` programs they have
+  to be stored word-swapped instead, so patch bytes manually.
+
+## DWARF notes
+
+* Set *Analysis > DWARF > Default Calling Convention* to `__fastcall` before analyzing (CC-RX and
+  GCC). Otherwise Ghidra leaves functions without parameters at an `unknown` calling convention
+  (decompiler warning "Unknown calling convention -- yet parameter storage is locked").
+* CC-RX: local variables are not imported from the debug info: CC-RX's location lists for locals start
   after the function prologue, and Ghidra's DWARF importer only looks up locals at the function entry
   address. Function names, signatures, parameters, types and globals are imported.
 
 ## Building
 
-`gradle -PGHIDRA_INSTALL_DIR=<ghidra_install_dir>`
+```
+gradle -PGHIDRA_INSTALL_DIR=<ghidra_install_dir>
+```
 
-The extension zip is written to `dist/`. To check the SLEIGH alone:
+Tested with Ghidra 12.2, JDK 21 and Gradle 9.8. The extension zip is written to `dist/`. To check the SLEIGH alone:
 `<ghidra_install_dir>/support/sleigh data/languages/rxv3.slaspec data/languages/rxv3.sla`
 
 ## Installation
