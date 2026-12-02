@@ -35,7 +35,17 @@ public class RxWordSwappedMemBuffer implements MemBuffer {
 
 	@Override
 	public byte getByte(int offset) throws MemoryAccessException {
-		long physical = (addr.getOffset() + offset) ^ 3;
+		long logical = addr.getOffset() + offset;
+		// Reads past either end of the address space (e.g. an instruction fetch running past
+		// 0xFFFFFFFF, where the RX fixed vector table ends) must fail like any unreadable byte.
+		// Within the space, A ^ 3 stays in the same aligned word and is therefore valid too.
+		if (offset < 0 && Long.compareUnsigned(logical, addr.getOffset()) > 0 ||
+			offset >= 0 && Long.compareUnsigned(logical, addr.getOffset()) < 0 ||
+			Long.compareUnsigned(logical, addr.getAddressSpace().getMaxAddress().getOffset()) > 0) {
+			throw new MemoryAccessException(
+				"Instruction byte outside the address space: " + addr + " + " + offset);
+		}
+		long physical = logical ^ 3;
 		if (memory != null) {
 			// absolute read: the byte may lie before the instruction address or in another block
 			return memory.getByte(addr.getNewAddress(physical));

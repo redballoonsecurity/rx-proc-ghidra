@@ -63,9 +63,16 @@ instruction byte at address A is stored at address A ^ 3.
   `-I elf32-rx-be-ns`, binutils converts the code to fetch order when reading the ELF, and the
   resulting `.mot` does not match the device (and does not disassemble with these languages).
 * Ghidra has no supported hook for this kind of instruction fetch, so the extension installs its own
-  language class at startup (`RxBigEndianLanguageInitializer`) using Ghidra 12.2 internals. If that
+  language class at startup (`RxBigEndianLanguageInitializer`) using Ghidra internals (both the
+  11.3.2 and 12.2 layouts are handled). If that
   fails, an error is shown at startup and the *RX Big-Endian Fetch Check* analyzer flags affected
-  programs. Re-test the `RX:BE` languages after upgrading Ghidra.
+  programs. Instructions restored from a saved program are also re-decoded from program memory
+  through Ghidra internals (`PrototypeManager`); if that fails, "Bad Instruction Prototype" errors
+  appear in the log when the program is reopened. Re-test the `RX:BE` languages after upgrading
+  Ghidra, including saving, closing and reopening a program.
+* Ghidra 11.3.2 only: its native decompiler crashes on newlib's `_svfprintf_r` in a big-endian
+  build ("Decompiler process died"); the same function decompiles in Ghidra 12.2 and in an
+  equivalent little-endian image on 11.3.2. Instruction decoding is not affected.
 * *Patch Instruction* writes the assembled bytes in instruction order; on `RX:BE` programs they have
   to be stored word-swapped instead, so patch bytes manually.
 
@@ -84,8 +91,23 @@ instruction byte at address A is stored at address A ^ 3.
 gradle -PGHIDRA_INSTALL_DIR=<ghidra_install_dir>
 ```
 
-Tested with Ghidra 12.2, JDK 21 and Gradle 9.8. The extension zip is written to `dist/`. To check the SLEIGH alone:
-`<ghidra_install_dir>/support/sleigh data/languages/rxv3.slaspec data/languages/rxv3.sla`
+The same sources build for Ghidra 11.3.2 and 12.2. Ghidra only installs an extension built for its
+exact version, so build once per Ghidra version, each time pointing `GHIDRA_INSTALL_DIR` at that
+install:
+
+```
+gradle clean buildExtension -PGHIDRA_INSTALL_DIR=$HOME/ghidra_11.3.2_PUBLIC   # dist/ghidra_11.3.2_PUBLIC_<date>_rx-proc-ghidra.zip
+gradle clean buildExtension -PGHIDRA_INSTALL_DIR=$HOME/ghidra_12.2_PUBLIC     # dist/ghidra_12.2_PUBLIC_<date>_rx-proc-ghidra.zip
+```
+
+Every build compiles `data/languages/*.slaspec` with the SLEIGH compiler of that Ghidra install
+(`compileSleigh` task), so each zip contains `.sla` files built by the version it is for. The
+extension zip is written to `dist/`. Tested with Ghidra 11.3.2 (JDK 21) and Ghidra 12.2 (JDK 25),
+built with Gradle 9.8. Ghidra 11.3.2 cannot run Java scripts on JDK 25 (`osgi.ee=UNKNOWN` script
+errors), so run it on JDK 21.
+
+To compile the SLEIGH alone: `gradle compileSleigh -PGHIDRA_INSTALL_DIR=<ghidra_install_dir>`, or
+`<ghidra_install_dir>/support/sleigh data/languages/rxv3.slaspec data/languages/rxv3.sla`.
 
 ## Installation
 

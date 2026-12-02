@@ -31,3 +31,16 @@ else {
 	throw new GradleException("GHIDRA_INSTALL_DIR is not defined!")
 }
 //----------------------END "DO NOT MODIFY" SECTION-------------------------------
+
+// Compile the SLEIGH specifications with the SLEIGH compiler of the Ghidra installation being built
+// for, so each extension zip ships .sla files produced by the Ghidra version it targets (the same
+// sources build for Ghidra 11.3.2 and 12.2, but their compilers produce different .sla files).
+def sleighLauncher = new File(new File(ghidraInstallDir).getCanonicalFile(),
+	"support/" + (org.gradle.internal.os.OperatingSystem.current().isWindows() ? "sleigh.bat" : "sleigh"))
+tasks.register('compileSleigh', Exec) {
+	description = "Compiles data/languages/*.slaspec with the target Ghidra's SLEIGH compiler"
+	commandLine sleighLauncher.path, '-a', file('data/languages').path
+}
+tasks.named('buildExtension') {
+	dependsOn 'compileSleigh'
+}
