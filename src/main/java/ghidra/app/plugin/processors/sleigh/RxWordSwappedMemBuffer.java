@@ -28,9 +28,15 @@ public class RxWordSwappedMemBuffer implements MemBuffer {
 		this.memory = base.getMemory();
 	}
 
-	/** Wraps {@code buf}, unless it already is a swapped view (A ^ 3 is its own inverse). */
+	/**
+	 * Wraps {@code buf}, unless it already is a swapped view (A ^ 3 is its own inverse). A
+	 * pseudo-instruction decoded without program memory (emulators) is read from the words that
+	 * {@link RxWordSwappedDisassembler} saved for it, since its own copy only covers
+	 * [A, A + length).
+	 */
 	public static MemBuffer wrap(MemBuffer buf) {
-		return buf instanceof RxWordSwappedMemBuffer ? buf : new RxWordSwappedMemBuffer(buf);
+		return buf instanceof RxWordSwappedMemBuffer ? buf
+				: new RxWordSwappedMemBuffer(RxWordSwappedDisassembler.source(buf));
 	}
 
 	@Override

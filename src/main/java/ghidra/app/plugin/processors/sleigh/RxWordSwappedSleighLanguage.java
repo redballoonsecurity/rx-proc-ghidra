@@ -1,6 +1,7 @@
 package ghidra.app.plugin.processors.sleigh;
 
 import java.lang.reflect.Field;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 import ghidra.program.model.lang.*;
@@ -100,6 +101,37 @@ public class RxWordSwappedSleighLanguage extends SleighLanguage {
 				e);
 			return buf;
 		}
+	}
+
+	/**
+	 * Language property naming {@link RxWordSwappedDisassembler}, which Ghidra's disassembler
+	 * factory instantiates for this language (emulators included). Only the RX:BE languages report
+	 * it; the processor spec shared with the little-endian languages is unchanged.
+	 */
+	private static final String DISASSEMBLER_KEY = GhidraLanguagePropertyKeys.CUSTOM_DISASSEMBLER_CLASS;
+	private static final String DISASSEMBLER_CLASS = RxWordSwappedDisassembler.class.getName();
+
+	@Override
+	public String getProperty(String key) {
+		return DISASSEMBLER_KEY.equals(key) ? DISASSEMBLER_CLASS : super.getProperty(key);
+	}
+
+	@Override
+	public String getProperty(String key, String defaultString) {
+		return DISASSEMBLER_KEY.equals(key) ? DISASSEMBLER_CLASS
+				: super.getProperty(key, defaultString);
+	}
+
+	@Override
+	public boolean hasProperty(String key) {
+		return DISASSEMBLER_KEY.equals(key) || super.hasProperty(key);
+	}
+
+	@Override
+	public Set<String> getPropertyKeys() {
+		Set<String> keys = new HashSet<>(super.getPropertyKeys());
+		keys.add(DISASSEMBLER_KEY);
+		return Collections.unmodifiableSet(keys);
 	}
 
 	/**

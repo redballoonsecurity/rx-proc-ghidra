@@ -70,6 +70,13 @@ instruction byte at address A is stored at address A ^ 3.
   through Ghidra internals (`PrototypeManager`); if that fails, "Bad Instruction Prototype" errors
   appear in the log when the program is reopened. Re-test the `RX:BE` languages after upgrading
   Ghidra, including saving, closing and reopening a program.
+* Emulation (`EmulatorHelper`, `PcodeEmulator`, the Debugger's emulator): emulators decode each
+  instruction without program memory, keeping only its own bytes, which is not enough for the
+  word-swapped fetch. The `RX:BE` languages therefore name their own disassembler through the
+  `customDisassemblerClass` language property (`RxWordSwappedDisassembler`, a public Ghidra
+  extension point); it saves the stored 32-bit words each emulated instruction spans, and the
+  instruction is decoded from those. This relies on Ghidra loading the class from the extension,
+  which it does by default but not with `ghidra.extensions.classpath.restricted=true`.
 * Ghidra 11.3.2 only: its native decompiler crashes on newlib's `_svfprintf_r` in a big-endian
   build ("Decompiler process died"); the same function decompiles in Ghidra 12.2 and in an
   equivalent little-endian image on 11.3.2. Instruction decoding is not affected.
