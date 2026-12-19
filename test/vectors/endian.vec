@@ -1,0 +1,17 @@
+# Data byte order follows the language; instruction encoding does not (RX fetches code as
+# little-endian words). The harness stores the code of the RX:BE languages word-swapped, as a
+# big-endian RX holds it, so the same bytes below decode the same in every variant.
+# MOV.L R1,[R2]
+be_store_l | e3 21 | R1=0x11223344 R2=0x2000 | MOV.L R1,[R2] | mem8[0x2000]=0x11 mem8[0x2003]=0x44 | be
+le_store_l | e3 21 | R1=0x11223344 R2=0x2000 | MOV.L R1,[R2] | mem8[0x2000]=0x44 mem8[0x2003]=0x11 | le
+# MOV.B [R2],R1 / MOV.W [R2],R1 read the first byte/halfword at the address
+be_load_b  | cc 21 | R2=0x2000 mem32[0x2000]=0x11223344 | MOV.B [R2],R1 | R1=0x11   | be
+le_load_b  | cc 21 | R2=0x2000 mem32[0x2000]=0x11223344 | MOV.B [R2],R1 | R1=0x44   | le
+be_load_w  | dc 21 | R2=0x2000 mem32[0x2000]=0x11223344 | MOV.W [R2],R1 | R1=0x1122 | be
+# BSET #0 on a byte is the same byte in either order; a word written .L then tested by byte is not
+be_bset_b  | f0 10 | R1=0x2003 mem32[0x2000]=0 | - | mem32[0x2000]=0x1 | be
+# Register sub-pieces (Rs:1, Rs:2) must take the low bytes in both byte orders: the RX:BE .sla files
+# are compiled for big-endian data, because SLEIGH fixes the truncation offset at compile time.
+mov_w_reg_low  | df 21 | R2=0x1234ABCD | MOV.W R2,R1  | R1=0xFFFFABCD
+movu_b_reg_low | 5b 21 | R2=0x123456F0 | MOVU.B R2,R1 | R1=0xF0
+mov_b_store    | c3 21 | R2=0x2000 R1=0x11223344 | MOV.B R1,[R2] | mem8[0x2000]=0x44 mem8[0x2001]=0x0
