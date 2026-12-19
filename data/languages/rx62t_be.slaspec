@@ -1,0 +1,6 @@
+# sleigh specification file for Renesas RX (RXv1/RXv2) with big-endian data (MDE = big endian).
+# Same instruction set as rx62t.slaspec, compiled for big-endian data; instruction tokens stay
+# little-endian, and the RX:BE languages fetch instruction bytes word-swapped (see rx62t.ldefs).
+
+@define ENDIAN "big"
+@include "rx62t.slaspec"

@@ -1,0 +1,5 @@
+# sleigh specification file for Renesas RXv3 with big-endian data (MDE = big endian).
+# Same instruction set as rxv3.slaspec, compiled for big-endian data (see rx62t_be.slaspec).
+
+@define ENDIAN "big"
+@include "rxv3.slaspec"

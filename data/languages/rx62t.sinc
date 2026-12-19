@@ -1,6 +1,6 @@
 # sleigh include file for the RXv1/RXv2 instruction set (also used by RXv3, see rxv3.sinc)
 
-define token opbyte (8)
+define token opbyte (8) endian=little
    op0_8     = (0,7)
    op6_2     = (6,7)
    op5_3     = (5,7)
@@ -94,7 +94,7 @@ define context contextreg
    pass_dsp = (24,31) noflow
 ;
 
-define token data8 (8)
+define token data8 (8) endian=little
    imm0_3   = (0,2)
    imm4     = (0,3)
    imm8		= (0,7)
@@ -102,19 +102,19 @@ define token data8 (8)
    simm8    = (0,7) signed
 ;
 
-define token data16 (16)
+define token data16 (16) endian=little
    timm4        = (12,15)
    imm16        = (0,15)
    sign16	= (15,15)
    simm16	= (0,15) signed
 ;
 
-define token data24 (24)
+define token data24 (24) endian=little
    imm24        = (0,23)
    simm24       = (0,23) signed
 ;
 
-define token data32 (32)
+define token data32 (32) endian=little
    imm32        = (0,31)
    simm32       = (0,31) signed
 ;
@@ -146,6 +146,39 @@ macro setAbsOverflowFlag(source) {
 macro setResultFlags(result) {
 	$(Z_flag) = (result == 0);
 	$(S_flag) = (result s< 0);
+}
+
+# dest = dest + src + C, flags from the three-input addition (RXv1 manual: ADC)
+macro addWithCarry(dest, src) {
+	local cin:4 = zext($(C_flag));
+	local res:4 = dest + src + cin;
+	$(C_flag) = carry(dest, src) || carry(dest + src, cin);
+	$(O_flag) = ((~(dest ^ src)) & (dest ^ res)) s< 0;
+	dest = res;
+	setResultFlags(dest);
+}
+
+# dest = dest - src - !C, C = no unsigned borrow (RXv1 manual: SBB)
+macro subWithBorrow(dest, src) {
+	local bin:8 = zext($(C_flag) == 0);
+	local res:4 = dest - src - bin:4;
+	local d8:8 = zext(dest);
+	local s8:8 = zext(src);
+	$(C_flag) = d8 >= (s8 + bin);
+	$(O_flag) = ((dest ^ src) & (dest ^ res)) s< 0;
+	dest = res;
+	setResultFlags(dest);
+}
+
+# DIV/DIVU: dest is undefined when O is set (RXv1 manual), so the quotient is written unconditionally.
+macro divSigned(dest, divisor) {
+	$(O_flag) = (divisor == 0) || ((dest == 0x80000000) && (divisor == 0xFFFFFFFF));
+	dest = dest s/ divisor;
+}
+
+macro divUnsigned(dest, divisor) {
+	$(O_flag) = (divisor == 0);
+	dest = dest / divisor;
 }
 
 macro setAddCarryFlags(op1,op2) {
@@ -456,27 +489,18 @@ nextreg: reg is reg0_4 = 14 [ reg = R15; ] { export R15; }
 ### ADC src, dest
 ### ADC #SIMM, Rd
 :ADC liop, reg0_4 is op0_8 = 0xFD; (op4_4 = 0x7 & li2_2 & ld0_2 = 0x0); (op4_4 = 0x2 & reg0_4); liop [ mode_li = li2_2; ] {
-     setAddCarryFlags(reg0_4, liop);
-     setAddOverflowFlags(reg0_4, liop);
-     reg0_4 = reg0_4 + liop + zext($(C_flag));
-     setResultFlags(reg0_4);
+     addWithCarry(reg0_4, liop);
 }
 
 ## ADC Rs, Rd
 :ADC reg4_4, reg0_4 is op0_8 = 0xFC; op0_8 = 0x0B; reg4_4 & reg0_4 {
-     setAddCarryFlags(reg0_4, reg4_4);
-     setAddOverflowFlags(reg0_4, reg4_4);
-     reg0_4 = reg0_4 + reg4_4 + zext($(C_flag));
-     setResultFlags(reg0_4);
+     addWithCarry(reg0_4, reg4_4);
 }
 
 ## ADC dsp[Rs].L, Rd
 :ADC ld_src, reg0_4 is op0_8 = 0x06; (mi6_2 = 0x02 & mi6_2 & op2_4 = 0x08 & ld0_2 < 0b11 & ld0_2); op0_8 = 0x02; (reg4_4 & reg0_4) ... & ld_src
 	[ mode_ld = ld0_2; mode_mi = mi6_2; ] {
-	setAddCarryFlags(ld_src, reg0_4);
-	setAddOverflowFlags(ld_src, reg0_4);
-	reg0_4 = reg0_4 + ld_src + zext($(C_flag));
-	setResultFlags(reg0_4);
+	addWithCarry(reg0_4, ld_src);
 }
 
 # ADD - addition without carry
@@ -562,7 +586,8 @@ nextreg: reg is reg0_4 = 14 [ reg = R15; ] { export R15; }
 
 ## BCLR Rs, dsp[Rd]
 :BCLR reg0_4, ld_dst       is op0_8 = 0xFC; op2_6 = 0b11001 & ld0_2 != 0b11 & ld0_2; reg0_4 ... & ld_dst [ mode_ld = ld0_2; mode_mi = 0; ] {
-	*:4 ld_dst = (*:4 ld_dst) & ~(1 << (reg0_4 & 31));
+	local bitmask:1 = 1 << (reg0_4:1 & 7);
+	*:1 ld_dst = (*:1 ld_dst) & ~bitmask;
 }
 
 
@@ -630,7 +655,8 @@ nextreg: reg is reg0_4 = 14 [ reg = R15; ] { export R15; }
 
 ## BNOT reg, dsp[Rd]
 :BNOT reg0_4, ld_dst    is op0_8 = 0xFC; op2_6 = 0b11011 & ld0_2 != 0b11 & ld0_2; reg0_4 ... & ld_dst [ mode_ld = ld0_2; mode_mi = 0; ] {
-	*:4 ld_dst = (*:4 ld_dst) ^ (1 << (reg0_4 & 31));
+	local bitmask:1 = 1 << (reg0_4:1 & 7);
+	*:1 ld_dst = (*:1 ld_dst) ^ bitmask;
 }
 
 ## BNOT #IMM:5, reg
@@ -640,7 +666,7 @@ nextreg: reg is reg0_4 = 14 [ reg = R15; ] { export R15; }
 
 ## BNOT reg, reg
 :BNOT reg0_4, reg4_4    is op0_8 = 0xFC; op2_6 = 0b11011 & ld0_2 = 0b11; reg4_4 & reg0_4 {
-	reg4_4 = reg4_4 ^ (reg0_4 & 31);
+	reg4_4 = reg4_4 ^ (1 << (reg0_4 & 31));
 }
 
 
@@ -699,8 +725,8 @@ nextreg: reg is reg0_4 = 14 [ reg = R15; ] { export R15; }
 
 ## BSET Rs, dsp[Rd]
 :BSET reg0_4, ld_dst    is op0_8 = 0xFC; op2_6 = 0b11000 & ld0_2 != 0b11 & ld0_2; reg0_4 ... & ld_dst [ mode_ld = ld0_2; mode_mi = 0; ] {
-	local bitmask:4 = 1 << (reg0_4 & 31);
-	*:4 ld_dst = (*:4 ld_dst) | bitmask;
+	local bitmask:1 = 1 << (reg0_4:1 & 7);
+	*:1 ld_dst = (*:1 ld_dst) | bitmask;
 }
 
 ## BSET #IMM:5, Rd
@@ -837,66 +863,36 @@ nextreg: reg is reg0_4 = 14 [ reg = R15; ] { export R15; }
 # DIV
 ## DIV #SIMM, Rd
 :DIV liop, reg0_4    is op0_8 = 0xFD; op4_4 = 0x7 & li2_2 & op0_2 = 0b00; op4_4 = 8 & reg0_4; liop [ mode_li = li2_2; ] {
-	if (liop == 0 || (liop == -2147483648 && reg0_4 == -1)) goto <overflow>;
-		reg0_4 = reg0_4 s/ liop;
-		goto <end>;
-	<overflow>
-		$(O_flag) = 1;
-	<end>
+	divSigned(reg0_4, liop);
 }
 
 ## DIV dsp[Rs].memex, Rd
 ## when memex == UB or src == Rs
 :DIV ld_src, reg0_4    is op0_8 = 0xFC; op2_6 = 0b1000 & ld0_2; reg0_4 ... & ld_src [ mode_ld = ld0_2; mode_mi = 4; ] {
-	if (ld_src == 0 || (ld_src == -2147483648 && reg0_4 == -1)) goto <overflow>;
-		reg0_4 = reg0_4 s/ ld_src;
-		goto <end>;
-	<overflow>
-		$(O_flag) = 1;
-	<end>
+	divSigned(reg0_4, ld_src);
 }
 
 ## when memex != UB
 :DIV  ld_src, reg0_4    is op0_8 = 0x06; mi6_2 & op2_4 = 0b1000 & ld0_2 != 0b11 & ld0_2; op0_8 = 0x08; reg0_4 ... & ld_src [ mode_ld = ld0_2; mode_mi = mi6_2; ] {
-	if (ld_src == 0 || (ld_src == -2147483648 && reg0_4 == -1)) goto <overflow>;
-		reg0_4 = reg0_4 s/ ld_src;
-		goto <end>;
-	<overflow>
-		$(O_flag) = 1;
-	<end>
+	divSigned(reg0_4, ld_src);
 }
 
 
 # DIVU
 ## DIVU #SIMM, Rd
 :DIVU liop, reg0_4    is op0_8 = 0xFD; op4_4 = 0x7 & li2_2 & op0_2 = 0b00; op4_4 = 0x9 & reg0_4; liop [ mode_li = li2_2; ] {
-	if (liop == 0) goto <overflow>;
-		reg0_4 = reg0_4 / liop;
-		goto <end>;
-	<overflow>
-		$(O_flag) = 1;
-	<end>
+	divUnsigned(reg0_4, liop);
 }
 
 ## DIVU dsp[Rs].memex, Rd
 ## when memex == UB or src == Rs
 :DIVU ld_src, reg0_4    is op0_8 = 0xFC; op2_6 = 0b1001 & ld0_2; reg0_4 ... & ld_src [ mode_ld = ld0_2; mode_mi = 4; ] {
-	if (ld_src == 0) goto <overflow>;
-		reg0_4 = reg0_4 / ld_src;
-		goto <end>;
-	<overflow>
-		$(O_flag) = 1;
-	<end>
+	divUnsigned(reg0_4, ld_src);
 }
 
 ## when memex != UB
 :DIVU ld_src, reg0_4    is op0_8 = 0x06; mi6_2 & op2_4 = 0b1000 & ld0_2 != 0b11 & ld0_2; op0_8 = 0x09; reg0_4 ... & ld_src [ mode_ld = ld0_2; mode_mi = mi6_2; ] {
-	if (ld_src == 0) goto <overflow>;
-		reg0_4 = reg0_4 / ld_src;
-		goto <end>;
-	<overflow>
-		$(O_flag) = 1;
-	<end>
+	divUnsigned(reg0_4, ld_src);
 }
 
 
@@ -1074,16 +1070,16 @@ nextreg: reg is reg0_4 = 14 [ reg = R15; ] { export R15; }
 
 # FTOI - float to signed integer p. 103
 :FTOI ld_src, reg0_4    is op0_8 = 0xFC; op2_6 = 0b100101 & ld0_2; reg0_4 ... & ld_src [ mode_ld = ld0_2; mode_mi = 0x2; ] {
-    # TODO: FPSW flags, rounding
-    reg0_4 = round(ld_src);
+    # TODO: FPSW flags. Always rounds towards 0 (RXv1 manual: FTOI/FTOU)
+    reg0_4 = trunc(ld_src);
     setResultFlags(reg0_4);
 }
 
 
 # FTOU - float to unsigned integer p. 106
 :FTOU ld_src, reg0_4    is op0_8 = 0xFC; op2_6 = 0b101001 & ld0_2; reg0_4 ... & ld_src [ mode_ld = ld0_2; mode_mi = 0x2; ] {
-    # TODO: FPSW flags, rounding
-    reg0_4 = round(ld_src);
+    # TODO: FPSW flags. Always rounds towards 0 (RXv1 manual: FTOI/FTOU)
+    reg0_4 = trunc(ld_src);
     setResultFlags(reg0_4);
 }
 
@@ -1678,28 +1674,18 @@ popm_r15: is op0_4 < 15 { }
 
 ## ROLC - rotation with carry to left
 :ROLC reg0_4    is op0_8 = 0x7E; op4_4 = 0x5 & reg0_4 {
-    local highbit:1 = reg0_4[31,1];
-    $(C_flag) = highbit;
-    reg0_4 = reg0_4 << 1;
-
-    if (highbit == 0) goto <end>;
-    reg0_4 = reg0_4 | 1;
-
-    <end>
+    local cin:4 = zext($(C_flag));
+    $(C_flag) = reg0_4[31,1];
+    reg0_4 = (reg0_4 << 1) | cin;
     setResultFlags(reg0_4);
 }
 
 
 ## RORC - rotation with carry to right
 :RORC reg0_4    is op0_8 = 0x7E; op4_4 = 0x4 & reg0_4 {
-    local lowbit:1 = reg0_4[0,1];
-    $(C_flag) = lowbit;
-    reg0_4 = reg0_4 >> 1;
-
-    if (lowbit == 0) goto <end>;
-    reg0_4[31,1] = 1;
-
-    <end>
+    local cin:4 = zext($(C_flag));
+    $(C_flag) = reg0_4[0,1];
+    reg0_4 = (reg0_4 >> 1) | (cin << 31);
     setResultFlags(reg0_4);
 }
 
@@ -1815,21 +1801,13 @@ popm_r15: is op0_4 < 15 { }
 ## SBB - subtraction with borrow
 ### (1) SBB Rs, Rd
 :SBB reg4_4, reg0_4    is op0_8 = 0xFC; op0_8 = 0x03; reg4_4 & reg0_4 {
-    local tmp:4 = reg4_4 - zext(($(C_flag) == 0));
-    setSubtractFlags(reg0_4, tmp);
-    setSubtractOverflowFlags(reg0_4, tmp);
-    reg0_4 = reg0_4 - tmp;
-    setResultFlags(reg0_4);
+    subWithBorrow(reg0_4, reg4_4);
 }
 
 
 ### (2) SBB dsp[Rs], Rd
 :SBB ld_src, reg0_4    is op0_8 = 0x06; op2_6 = 0b101000 & ld0_2 < 3 & ld0_2; op0_8 = 0x00; reg0_4 ... & ld_src [ mode_ld = ld0_2; mode_mi = 0x2; ] {
-    local tmp:4 = ld_src - zext(($(C_flag) == 0));
-    setSubtractFlags(reg0_4, tmp);
-    setSubtractOverflowFlags(reg0_4, tmp);
-    reg0_4 = reg0_4 - tmp;
-    setResultFlags(reg0_4);
+    subWithBorrow(reg0_4, ld_src);
 }
 
 
@@ -1924,7 +1902,7 @@ popm_r15: is op0_4 < 15 { }
     local carrybit = (original >> (shift - 1)) & 1;
     reg0_4 = original s>> shift;
     $(C_flag) = carrybit:1;
-    setResultFlags(reg4_4);
+    setResultFlags(reg0_4);
     $(O_flag) = 0;
 }
 
@@ -2166,123 +2144,102 @@ popm_r15: is op0_4 < 15 { }
 ## SUNTIL.size - search until equal string p. 196
 ### SUNTIL.B
 :SUNTIL^szdsc    is szdsc & op0_8 = 0x7F; op2_6 = 0b100000 & sz0_2 = 0 & sz0_2 [ mode_sz = sz0_2; ] {
-    local tmp:4;
-    local check_len:1;
+    local tmp:4 = 0;
+    if (R3 == 0) goto <end>;
     <loop>
-    check_len = (R3 == 0);
-    if (check_len) goto <end>;
         tmp = zext(*:1 R1);
         R1 = R1 + 1;
         R3 = R3 - 1;
-        if (tmp == R2) goto <end>;
-    goto <loop>;
+        if (tmp == R2) goto <done>;
+    if (R3 != 0) goto <loop>;
+    <done>
+    # only C and Z change (RXv1 manual flag table: S and O unchanged)
+    $(C_flag) = tmp >= R2;
+    $(Z_flag) = tmp == R2;
     <end>
 }
 
 ### SUNTIL.W
 :SUNTIL^szdsc    is szdsc & op0_8 = 0x7F; op2_6 = 0b100000 & sz0_2 = 1 & sz0_2 [ mode_sz = sz0_2; ] {
-    local tmp:4;
-    local check_len:1;
+    local tmp:4 = 0;
+    if (R3 == 0) goto <end>;
     <loop>
-    check_len = (R3 == 0);
-    if (check_len) goto <end>;
         tmp = zext(*:2 R1);
         R1 = R1 + 2;
         R3 = R3 - 1;
-        if (tmp == R2) goto <end>;
-    goto <loop>;
+        if (tmp == R2) goto <done>;
+    if (R3 != 0) goto <loop>;
+    <done>
+    # only C and Z change (RXv1 manual flag table: S and O unchanged)
+    $(C_flag) = tmp >= R2;
+    $(Z_flag) = tmp == R2;
     <end>
 }
 
 ### SUNTIL.L
 :SUNTIL^szdsc    is szdsc & op0_8 = 0x7F; op2_6 = 0b100000 & sz0_2 = 2 & sz0_2 [ mode_sz = sz0_2; ] {
-    local tmp:4;
-    local check_len:1;
+    local tmp:4 = 0;
+    if (R3 == 0) goto <end>;
     <loop>
-    check_len = (R3 == 0);
-    if (check_len) goto <end>;
         tmp = *:4 R1;
         R1 = R1 + 4;
         R3 = R3 - 1;
-        if (tmp == R2) goto <end>;
-    goto <loop>;
+        if (tmp == R2) goto <done>;
+    if (R3 != 0) goto <loop>;
+    <done>
+    # only C and Z change (RXv1 manual flag table: S and O unchanged)
+    $(C_flag) = tmp >= R2;
+    $(Z_flag) = tmp == R2;
     <end>
 }
 
 
 ## SWHILE - search while unequal string p. 198
 :SWHILE^".B"    is op0_8 = 0x7F; op2_6 = 0b100001 & sz0_2 = 0 {
-    local check_len:1;
-    local tmp:4;
-
+    local tmp:4 = 0;
+    if (R3 == 0) goto <end>;
     <loop>
-    check_len = (R3 == 0);
-    if (check_len) goto <endloop>;
         tmp = zext(*:1 R1);
         R1 = R1 + 1;
         R3 = R3 - 1;
-        if (R1 != R2) goto <unmatch>;
-    goto <loop>;
-
-    <endloop>
-    $(Z_flag) = 1;
-    $(C_flag) = 1;
-    goto <end>;
-
-    <unmatch>
-    $(Z_flag) = 0;
-    $(C_flag) = ((tmp - R2) s>= 0);
-
+        if (tmp != R2) goto <done>;
+    if (R3 != 0) goto <loop>;
+    <done>
+    # only C and Z change (RXv1 manual flag table: S and O unchanged)
+    $(C_flag) = tmp >= R2;
+    $(Z_flag) = tmp == R2;
     <end>
 }
 
 :SWHILE^".W"    is op0_8 = 0x7F; op2_6 = 0b100001 & sz0_2 = 1 {
-    local check_len:1;
-    local tmp:4;
-
+    local tmp:4 = 0;
+    if (R3 == 0) goto <end>;
     <loop>
-    check_len = (R3 == 0);
-    if (check_len) goto <endloop>;
         tmp = zext(*:2 R1);
-        R1 = R1 + 1;
+        R1 = R1 + 2;
         R3 = R3 - 1;
-        if (R1 != R2) goto <unmatch>;
-    goto <loop>;
-
-    <endloop>
-    $(Z_flag) = 1;
-    $(C_flag) = 1;
-    goto <end>;
-
-    <unmatch>
-    $(Z_flag) = 0;
-    $(C_flag) = ((tmp - R2) s>= 0);
-
+        if (tmp != R2) goto <done>;
+    if (R3 != 0) goto <loop>;
+    <done>
+    # only C and Z change (RXv1 manual flag table: S and O unchanged)
+    $(C_flag) = tmp >= R2;
+    $(Z_flag) = tmp == R2;
     <end>
 }
 
 :SWHILE^".L"    is op0_8 = 0x7F; op2_6 = 0b100001 & sz0_2 = 2 {
-    local check_len:1;
-    local tmp:4;
-
+    local tmp:4 = 0;
+    if (R3 == 0) goto <end>;
     <loop>
-    check_len = (R3 == 0);
-    if (check_len) goto <endloop>;
         tmp = *:4 R1;
-        R1 = R1 + 1;
+        R1 = R1 + 4;
         R3 = R3 - 1;
-        if (R1 != R2) goto <unmatch>;
-    goto <loop>;
-
-    <endloop>
-    $(Z_flag) = 1;
-    $(C_flag) = 1;
-    goto <end>;
-
-    <unmatch>
-    $(Z_flag) = 0;
-    $(C_flag) = ((tmp - R2) s>= 0);
-
+        if (tmp != R2) goto <done>;
+    if (R3 != 0) goto <loop>;
+    <done>
+    # only C and Z change (RXv1 manual flag table: S and O unchanged)
+    $(C_flag) = tmp >= R2;
+    $(Z_flag) = tmp == R2;
     <end>
 }
 

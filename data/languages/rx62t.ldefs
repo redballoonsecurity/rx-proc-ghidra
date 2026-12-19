@@ -32,7 +32,8 @@
 
   <!--
     Big-endian data (MDE = big endian, e.g. GCC -mbig-endian-data). Instructions are always
-    little-endian on RX, so these reuse the same .sla files with instructionEndian="little".
+    little-endian on RX: these use the same instruction specification with instructionEndian="little",
+    compiled for big-endian data (rx62t_be.sla, rxv3_be.sla) so that register truncations are right.
     In the memory image (flashed .mot, ELF file, debugger view) each little-endian instruction
     word appears byte-reversed: the instruction byte at address A is stored at A ^ 3. Memory is
     loaded unchanged; RxBigEndianLanguageInitializer (Java) makes these two languages fetch
@@ -44,7 +45,7 @@
             size="32"
             variant="RXv2"
             version="1.0"
-            slafile="rx62t.sla"
+            slafile="rx62t_be.sla"
             processorspec="rx62t.pspec"
             id="RX:BE:32:RXv2">
     <description>Renesas RX, RXv1/RXv2 instruction set, big-endian data</description>
@@ -58,7 +59,7 @@
             size="32"
             variant="RXv3"
             version="1.0"
-            slafile="rxv3.sla"
+            slafile="rxv3_be.sla"
             processorspec="rx62t.pspec"
             id="RX:BE:32:RXv3">
     <description>Renesas RX, RXv3 instruction set with double-precision FPU, big-endian data</description>
