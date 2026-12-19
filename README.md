@@ -24,6 +24,7 @@ Source files (`data/languages`):
   `DPSW`/`DCMR`/`DECNT`/`DEPC`, `DMOV`, `DADD`..`DDIV`, `DCMPcm`, `DTOI`, `ITOD`, `DPUSHM`, ...),
   three-operand `XOR`, `BFMOV`/`BFMOVZ` and `SAVE`/`RSTR`. `rxv3.slaspec` defines `RXV3` and
   includes `rx62t.slaspec`, which then pulls in `rxv3.sinc`.
+* `rx62t_be.slaspec` / `rxv3_be.slaspec` - the same specifications compiled for big-endian data, for the `RX:BE` languages (see [Big-endian data](#big-endian-data-mde--big-endian)).
 * `rx.dwarf` / `rxv3.dwarf` - DWARF register mappings (0 = SP, 1-15 = R1-R15, 16 = PC, and for
   RXv3 32-47 = DR0-DR15) used by Ghidra's DWARF importer for function signatures and parameters.
 
@@ -54,6 +55,7 @@ instruction byte at address A is stored at address A ^ 3.
 * Memory is loaded unchanged, for both ELF files and `.mot` / S-record or raw images; the `RX:BE`
   languages fetch instruction bytes through the A ^ 3 mapping. Data is read as plain big-endian, so
   no code/data boundaries are needed and *Export > Original File* reproduces the input.
+* The `RX:BE` languages have their own `.sla` files, compiled with `define endian=big`; all instruction tokens are declared `endian=little`, so decoding is the same as for `RX:LE`. SLEIGH fixes the byte offset of register truncations such as `R1:1` when it compiles a `.sla`, so a little-endian `.sla` on the big-endian register file would read and write the high bytes (e.g. in `MOV.B R2,R1`). The accumulator halves `A0LO`/`A0HI` and `A1LO`/`A1HI` are defined per byte order, since register offsets are absolute.
 * The listing's byte column shows the stored bytes, like IDA's `rxb` processor: e.g.
   `AC 02 73 FD FD 00 00  MVTC #0x64ac,USP` (decoded from `FD 73 02 AC 64 00 00`).
 * Import `.mot` files with the *Motorola Hex* loader and language `RX:BE:32:RXv3`; the
@@ -115,6 +117,20 @@ errors), so run it on JDK 21.
 
 To compile the SLEIGH alone: `gradle compileSleigh -PGHIDRA_INSTALL_DIR=<ghidra_install_dir>`, or
 `<ghidra_install_dir>/support/sleigh data/languages/rxv3.slaspec data/languages/rxv3.sla`.
+
+## Testing
+
+`test/run_tests.sh` compiles the languages and the Java sources into a private staging copy and runs two headless suites. The user's installed extensions are not touched.
+
+* `test/ghidra_scripts/RxVectorTest.java` runs every vector in `test/vectors/*.vec` under each language in `rx62t.ldefs`: the bytes are disassembled, the listing text checked, and the instruction single-stepped in `PcodeEmulator`, comparing registers, flags and memory. For the `RX:BE` languages the code is stored word-swapped, as a big-endian RX holds it. It also checks the register layout, the accumulator halves and the calling conventions. The vector format is documented at the top of the script.
+* `test/ghidra_scripts/RxBigEndianTest.java` (only when no vector files are given) checks the `RX:BE` languages end to end on synthetic images: stored code decodes in both variants, including instructions that span word boundaries; the listing and p-code are the same after saving and reopening the program; auto-analysis with the RX analyzers finds the reset and interrupt handlers; and `EmulatorHelper` and `PcodeEmulator` run the reset code.
+
+```
+GHIDRA_INSTALL_DIR=<ghidra_install_dir> test/run_tests.sh   # all vectors, all languages, then the RX:BE checks
+test/run_tests.sh test/vectors/minmax.vec                   # one file; without GHIDRA_INSTALL_DIR, the Flatpak org.ghidra_sre.Ghidra
+```
+
+The run ends with `RXTEST TOTAL pass=<n> fail=<n>`. With the Flatpak, the scratch directory `STAGE` (default `$HOME/rx-proc-test`) must be under `$HOME`. Semantics are checked against the RXv1 software manual (R01US0032EJ) and encodings against binutils `opcodes/rx-decode.opc`. Tested with Ghidra 12.1.3.
 
 ## Installation
 
