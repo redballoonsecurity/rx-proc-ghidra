@@ -254,9 +254,12 @@ public class RxBigEndianTest extends GhidraScript {
         return got.equals(mnemonic) ? null : String.format("first instruction at 0x%08X is %s, want %s", at, got, mnemonic);
     }
 
+    /** A pointer to {@code target} at {@code at}, on its own or as the first element of a pointer array. */
     private static String checkPointer(Program p, long at, long target) {
         Data d = p.getListing().getDefinedDataAt(addr(p, at));
-        if (d == null || !(d.getDataType() instanceof Pointer)) return String.format("no pointer at 0x%08X", at);
+        if (d != null && d.isArray() && d.getNumComponents() > 0) d = d.getComponent(0);
+        if (d == null || !(d.getDataType() instanceof Pointer))
+            return String.format("no pointer at 0x%08X (%s)", at, d == null ? "undefined" : d.getDataType().getName());
         Object v = d.getValue();
         return v instanceof Address a && a.getOffset() == target ? null
             : String.format("pointer at 0x%08X is %s, want 0x%08X", at, v, target);
