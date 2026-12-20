@@ -3,7 +3,15 @@
 # This file is also the base of the RXv3 language: rxv3.slaspec defines RXV3
 # and includes this file, which then pulls in the RXv3 extensions (rxv3.sinc).
 
-define endian=little;
+# Data byte order: little unless the including file defines ENDIAN (rx62t_be.slaspec,
+# rxv3_be.slaspec). Instruction tokens are endian=little in every variant (RX instructions are
+# always little-endian), but the .sla must still be compiled for the data byte order: SLEIGH fixes
+# the byte offset of register truncations such as R1:1 at compile time, so a little-endian .sla
+# reads the wrong bytes of a big-endian register file.
+@ifndef ENDIAN
+@define ENDIAN "little"
+@endif
+define endian=$(ENDIAN);
 define alignment=1;
 
 define space ram type=ram_space size=4 default;  # catch all
@@ -37,7 +45,12 @@ define register offset=0x100 size=4 [ contextreg LIREG ];
 # DSP accumulators. Each is 72 bits wide: bits 63..0 are modelled by A0/A1 and the
 # 8 guard bits (71..64, RXv2 and later) by A0G/A1G.
 define register offset=0x70 size=8 [ A0 A1 ];
+# Register offsets are absolute: with big-endian data the high half of A0 is at 0x70.
+@if ENDIAN == "big"
+define register offset=0x70 size=4 [ A0HI A0LO A1HI A1LO ];
+@else
 define register offset=0x70 size=4 [ A0LO A0HI A1LO A1HI ];
+@endif
 define register offset=0x80 size=1 [ A0G A1G ];
 
 # Bit range registers

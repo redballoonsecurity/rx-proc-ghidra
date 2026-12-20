@@ -30,7 +30,7 @@ define register offset=0x280 size=4 [ DPSW DCMR DECNT DEPC ];
 # Tokens
 ################################################################
 
-define token v3byte (8)
+define token v3byte (8) endian=little
 	v3op     = (0,7)
 	v3hi     = (4,7)
 	v3lo     = (0,3)
@@ -50,7 +50,7 @@ define token v3byte (8)
 	dcr_hi   = (4,7)
 ;
 
-define token v3imm16 (16)
+define token v3imm16 (16) endian=little
 	bf_rot   = (0,4)    # (dlsb - slsb) & 0x1f
 	bf_dlsb  = (5,9)    # dlsb
 	bf_end   = (10,14)  # (dlsb + width) & 0x1f
